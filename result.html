@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>处理完成 - OOTD</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .result-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      position: relative;
+      z-index: 1;
+    }
+
+    .result-img {
+      max-width: 100%;
+      max-height: 60vh;
+      border-radius: 16px;
+      box-shadow: 0 8px 32px rgba(123,47,255,0.3);
+      margin-bottom: 24px;
+    }
+
+    .success-icon {
+      font-size: 48px;
+      margin-bottom: 12px;
+    }
+
+    .success-text {
+      font-size: 20px;
+      font-weight: 600;
+      background: linear-gradient(135deg, #bf83ff, #ff3dd8);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: 8px;
+    }
+
+    .success-subtitle {
+      font-size: 14px;
+      color: rgba(255,255,255,0.4);
+      margin-bottom: 32px;
+      letter-spacing: 1px;
+    }
+
+    .action-grid {
+      display: flex;
+      gap: 16px;
+      width: 100%;
+      max-width: 400px;
+    }
+
+    .action-grid .btn {
+      flex: 1;
+      padding: 14px;
+      font-size: 15px;
+    }
+
+    .btn-download {
+      background: linear-gradient(135deg, #7b2fff, #ff3dd8);
+      color: #ffffff;
+      font-weight: 600;
+      border-radius: 44px;
+      border: none;
+      box-shadow: 0 4px 16px rgba(123,47,255,0.4);
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .btn-download:hover {
+      transform: scale(1.02);
+    }
+
+    .btn-retry {
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(180,100,255,0.3);
+      color: rgba(255,255,255,0.6);
+      border-radius: 44px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .btn-retry:hover {
+      background: rgba(123,47,255,0.1);
+    }
+
+    .share-hint {
+      margin-top: 20px;
+      font-size: 12px;
+      color: rgba(255,255,255,0.3);
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="glow-purple"></div>
+  <div class="container">
+    <!-- 返回按钮 -->
+    <div class="back-btn" id="backBtn"></div>
+    
+    <div class="result-area">
+      <div class="success-icon">✨</div>
+      <h1 class="success-text">处理完成</h1>
+      <p class="success-subtitle">你的穿搭大片已生成</p>
+
+      <img id="resultImg" class="result-img" alt="处理结果">
+
+      <div class="action-grid">
+        <button class="btn btn-retry" id="retryBtn">重新制作</button>
+        <button class="btn btn-download" id="downloadBtn">保存图片</button>
+      </div>
+
+      <p class="share-hint">长按图片可分享至朋友圈</p>
+    </div>
+  </div>
+
+  <script src="utils.js"></script>
+  <script>
+    // 检查数据
+    if (!AppData.imageData.result) {
+      navigateTo('index.html');
+    }
+
+    // 返回按钮
+    document.getElementById('backBtn').addEventListener('click', () => {
+      navigateTo('edit.html');
+    });
+
+    // 显示结果
+    const resultImg = document.getElementById('resultImg');
+    resultImg.src = AppData.imageData.result;
+
+    // 下载按钮
+    document.getElementById('downloadBtn').addEventListener('click', () => {
+      downloadImage(AppData.imageData.result, 'ootd-' + Date.now() + '.png');
+      showToast('图片已保存');
+    });
+
+    // 重新制作
+    document.getElementById('retryBtn').addEventListener('click', () => {
+      // 清除数据
+      AppData.imageData = {
+        originalPath: '',
+        session_id: '',
+        colors: [],
+        mask_base64: '',
+        result: ''
+      };
+      navigateTo('index.html');
+    });
+
+    // 长按保存提示
+    resultImg.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      showToast('长按图片可保存或分享');
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>选择背景 - OOTD</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .preview-area {
+      position: relative;
+      width: 100%;
+      background: #000;
+      flex-shrink: 0;
+      margin-bottom: 16px;
+    }
+
+    .preview-img {
+      width: 100%;
+      display: block;
+    }
+
+    .compare-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 50%;
+      height: 100%;
+      overflow: hidden;
+      border-right: 2px solid rgba(180,100,255,0.8);
+      display: none;
+    }
+
+    .compare-overlay img {
+      height: 100%;
+      width: auto;
+      max-width: none;
+    }
+
+    .compare-hint {
+      position: absolute;
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(8,1,15,0.8);
+      padding: 6px 16px;
+      border-radius: 16px;
+      font-size: 12px;
+      color: rgba(180,100,255,0.8);
+      display: none;
+    }
+
+    .bg-options {
+      padding: 0 20px;
+      flex: 1;
+      overflow-y: auto;
+    }
+
+    .option-section {
+      margin-bottom: 20px;
+    }
+
+    .section-title {
+      font-size: 14px;
+      color: rgba(180,100,255,0.7);
+      margin-bottom: 12px;
+      letter-spacing: 1px;
+    }
+
+    .color-grid {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .color-item {
+      width: 60px;
+      height: 60px;
+      border-radius: 12px;
+      cursor: pointer;
+      border: 2px solid transparent;
+      transition: all 0.2s ease;
+      position: relative;
+    }
+
+    .color-item:hover {
+      transform: scale(1.05);
+    }
+
+    .color-item.active {
+      border-color: #bf83ff;
+      box-shadow: 0 0 12px rgba(123,47,255,0.5);
+    }
+
+    .color-item .color-label {
+      position: absolute;
+      bottom: 4px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 10px;
+      color: rgba(255,255,255,0.8);
+      text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+    }
+
+    .effect-grid {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .effect-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 16px 20px;
+      border-radius: 16px;
+      border: 1px solid rgba(180,100,255,0.25);
+      background: rgba(255,255,255,0.04);
+      cursor: pointer;
+      transition: all 0.2s ease;
+      min-width: 80px;
+    }
+
+    .effect-item:hover {
+      background: rgba(123,47,255,0.1);
+    }
+
+    .effect-item.active {
+      border-color: rgba(180,100,255,0.8);
+      background: rgba(123,47,255,0.2);
+      box-shadow: 0 0 8px rgba(123,47,255,0.35);
+    }
+
+    .effect-icon {
+      font-size: 24px;
+    }
+
+    .effect-name {
+      font-size: 12px;
+      color: rgba(255,255,255,0.6);
+    }
+
+    .blur-slider {
+      padding: 0 20px;
+      margin-bottom: 16px;
+      display: none;
+    }
+
+    .blur-slider.show {
+      display: block;
+    }
+
+    .action-row {
+      padding: 16px 20px 24px;
+    }
+
+    .loading-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(8,1,15,0.6);
+      z-index: 10;
+    }
+  </style>
+</head>
+<body>
+  <div class="glow-purple"></div>
+  <div class="container">
+    <!-- 返回按钮 -->
+    <div class="back-btn" id="backBtn"></div>
+    
+    <!-- 预览区 -->
+    <div class="preview-area" id="previewArea">
+      <img id="previewImg" class="preview-img" alt="预览">
+      <div class="compare-overlay" id="compareOverlay">
+        <img id="compareImg" alt="原图对比">
+      </div>
+      <div class="compare-hint" id="compareHint">长按对比原图</div>
+      <div class="loading-overlay" id="loadingOverlay" style="display:none">
+        <div class="loading">
+          <div class="spinner"></div>
+          <span class="loading-text">处理中...</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 背景选项 -->
+    <div class="bg-options">
+      <!-- 提取的颜色 -->
+      <div class="option-section">
+        <div class="section-title">提取配色</div>
+        <div class="color-grid" id="colorGrid"></div>
+      </div>
+
+      <!-- 纯色背景 -->
+      <div class="option-section">
+        <div class="section-title">纯色背景</div>
+        <div class="color-grid" id="solidColorGrid">
+          <div class="color-item" data-color="#FFFFFF" style="background:#FFFFFF">
+            <span class="color-label">白</span>
+          </div>
+          <div class="color-item" data-color="#1A1A1A" style="background:#1A1A1A">
+            <span class="color-label">黑</span>
+          </div>
+          <div class="color-item" data-color="#F5F5DC" style="background:#F5F5DC">
+            <span class="color-label">米</span>
+          </div>
+          <div class="color-item" data-color="#808080" style="background:#808080">
+            <span class="color-label">灰</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 特效背景 -->
+      <div class="option-section">
+        <div class="section-title">特效背景</div>
+        <div class="effect-grid">
+          <div class="effect-item" data-type="blur">
+            <span class="effect-icon">🌫</span>
+            <span class="effect-name">虚化</span>
+          </div>
+          <div class="effect-item" data-type="frosted">
+            <span class="effect-icon">🧊</span>
+            <span class="effect-name">毛玻璃</span>
+          </div>
+          <div class="effect-item" data-type="gradient">
+            <span class="effect-icon">🌈</span>
+            <span class="effect-name">渐变</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 虚化滑块 -->
+    <div class="blur-slider" id="blurSliderRow">
+      <div class="slider-row">
+        <span class="slider-label">模糊度 <span id="blurValue">20</span></span>
+        <input type="range" min="5" max="50" value="20" id="blurSlider">
+      </div>
+    </div>
+
+    <!-- 操作按钮 -->
+    <div class="action-row">
+      <button class="btn btn-outline" id="backBtn">返回修整</button>
+      <button class="btn btn-primary" id="confirmBtn">确认效果</button>
+    </div>
+  </div>
+
+  <script src="utils.js"></script>
+  <script>
+    // 检查数据
+    if (!AppData.imageData.session_id) {
+      navigateTo('index.html');
+    }
+
+    // 返回按钮
+    document.getElementById('backBtn').addEventListener('click', () => {
+      navigateTo('mask.html');
+    });
+
+    // DOM 元素
+    const previewImg = document.getElementById('previewImg');
+    const compareImg = document.getElementById('compareImg');
+    const compareOverlay = document.getElementById('compareOverlay');
+    const compareHint = document.getElementById('compareHint');
+    const loadingOverlay = document.getElementById('loadingOverlay');
+    const colorGrid = document.getElementById('colorGrid');
+    const blurSliderRow = document.getElementById('blurSliderRow');
+
+    // 状态
+    let selectedType = '';
+    let blurLevel = 20;
+    let currentResult = '';
+
+    // 初始化
+    function init() {
+      // 显示原图
+      previewImg.src = AppData.imageData.originalPath;
+      compareImg.src = AppData.imageData.originalPath;
+
+      // 生成提取的颜色选项
+      const colors = AppData.imageData.colors || [];
+      colors.forEach((color, index) => {
+        const item = document.createElement('div');
+        item.className = 'color-item';
+        item.style.background = color;
+        item.dataset.color = color;
+        item.dataset.index = index;
+        item.innerHTML = `<span class="color-label">${index + 1}</span>`;
+        item.addEventListener('click', () => selectBackground('color', index));
+        colorGrid.appendChild(item);
+      });
+
+      // 纯色背景点击
+      document.querySelectorAll('#solidColorGrid .color-item').forEach(item => {
+        item.addEventListener('click', () => {
+          const color = item.dataset.color;
+          selectBackground('solid', color);
+        });
+      });
+
+      // 特效背景点击
+      document.querySelectorAll('.effect-item').forEach(item => {
+        item.addEventListener('click', () => {
+          const type = item.dataset.type;
+          selectBackground(type);
+        });
+      });
+    }
+
+    async function selectBackground(type, param) {
+      selectedType = type;
+
+      // 更新选中状态
+      document.querySelectorAll('.color-item, .effect-item').forEach(el => el.classList.remove('active'));
+      if (type === 'color') {
+        colorGrid.children[param]?.classList.add('active');
+      } else if (type === 'solid') {
+        document.querySelector(`#solidColorGrid [data-color="${param}"]`)?.classList.add('active');
+      } else {
+        document.querySelector(`[data-type="${type}"]`)?.classList.add('active');
+      }
+
+      // 显示/隐藏虚化滑块
+      blurSliderRow.classList.toggle('show', type === 'blur');
+
+      // 显示加载
+      loadingOverlay.style.display = 'flex';
+
+      try {
+        let result;
+        if (type === 'color') {
+          result = await applyBackground(AppData.imageData.session_id, 'color', param);
+        } else if (type === 'solid') {
+          const colorMap = { '#FFFFFF': 'white', '#1A1A1A': 'black' };
+          const bgType = colorMap[param] || 'color';
+          result = await applyBackground(AppData.imageData.session_id, bgType, 0, blurLevel, colorMap[param] ? '' : param);
+        } else {
+          result = await applyBackground(AppData.imageData.session_id, type, 0, blurLevel);
+        }
+
+        currentResult = 'data:image/png;base64,' + result.result;
+        previewImg.src = currentResult;
+        AppData.imageData.result = currentResult;
+
+      } catch (error) {
+        showToast(error.message || '处理失败');
+      } finally {
+        loadingOverlay.style.display = 'none';
+      }
+    }
+
+    // 虚化滑块
+    document.getElementById('blurSlider').addEventListener('input', async (e) => {
+      blurLevel = parseInt(e.target.value);
+      document.getElementById('blurValue').textContent = blurLevel;
+
+      if (selectedType === 'blur') {
+        loadingOverlay.style.display = 'flex';
+        try {
+          const result = await applyBackground(AppData.imageData.session_id, 'blur', 0, blurLevel);
+          currentResult = 'data:image/png;base64,' + result.result;
+          previewImg.src = currentResult;
+          AppData.imageData.result = currentResult;
+        } catch (error) {
+          showToast(error.message || '处理失败');
+        } finally {
+          loadingOverlay.style.display = 'none';
+        }
+      }
+    });
+
+    // 长按对比
+    const previewArea = document.getElementById('previewArea');
+    let compareTimer = null;
+
+    function showCompare() {
+      compareOverlay.style.display = 'block';
+      compareHint.style.display = 'block';
+    }
+
+    function hideCompare() {
+      compareOverlay.style.display = 'none';
+      compareHint.style.display = 'none';
+    }
+
+    previewArea.addEventListener('mousedown', () => {
+      compareTimer = setTimeout(showCompare, 300);
+    });
+
+    previewArea.addEventListener('mouseup', () => {
+      clearTimeout(compareTimer);
+      hideCompare();
+    });
+
+    previewArea.addEventListener('mouseleave', () => {
+      clearTimeout(compareTimer);
+      hideCompare();
+    });
+
+    previewArea.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      compareTimer = setTimeout(showCompare, 300);
+    });
+
+    previewArea.addEventListener('touchend', () => {
+      clearTimeout(compareTimer);
+      hideCompare();
+    });
+
+    // 按钮事件
+    document.getElementById('backBtn').addEventListener('click', () => {
+      navigateTo('mask.html');
+    });
+
+    document.getElementById('confirmBtn').addEventListener('click', () => {
+      if (!AppData.imageData.result) {
+        showToast('请先选择背景效果');
+        return;
+      }
+      navigateTo('result.html');
+    });
+
+    // 初始化
+    init();
+  </script>
+</body>
+</html>

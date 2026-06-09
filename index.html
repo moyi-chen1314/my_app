@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>OOTD - 穿搭背景处理</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .upload-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 40px 20px;
+      position: relative;
+      z-index: 1;
+    }
+
+    .upload-box {
+      width: 200px;
+      height: 200px;
+      border: 2px dashed rgba(180,100,255,0.4);
+      border-radius: 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      background: rgba(123,47,255,0.05);
+    }
+
+    .upload-box:hover {
+      border-color: rgba(180,100,255,0.7);
+      background: rgba(123,47,255,0.1);
+      transform: scale(1.02);
+    }
+
+    .upload-icon {
+      font-size: 48px;
+      color: rgba(180,100,255,0.6);
+    }
+
+    .upload-text {
+      font-size: 14px;
+      color: rgba(255,255,255,0.5);
+      letter-spacing: 1px;
+    }
+
+    .upload-hint {
+      font-size: 12px;
+      color: rgba(255,255,255,0.3);
+      margin-top: 8px;
+    }
+
+    .title {
+      font-size: 28px;
+      font-weight: 700;
+      background: linear-gradient(135deg, #bf83ff, #ff3dd8);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: 8px;
+      letter-spacing: 2px;
+    }
+
+    .subtitle {
+      font-size: 14px;
+      color: rgba(255,255,255,0.4);
+      margin-bottom: 40px;
+      letter-spacing: 1px;
+    }
+
+    .preview-img {
+      max-width: 100%;
+      max-height: 300px;
+      border-radius: 12px;
+      margin-bottom: 20px;
+    }
+
+    #fileInput {
+      display: none;
+    }
+
+    .features {
+      display: flex;
+      gap: 16px;
+      margin-top: 32px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .feature-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 16px;
+      background: rgba(123,47,255,0.08);
+      border-radius: 20px;
+      font-size: 12px;
+      color: rgba(180,100,255,0.7);
+    }
+  </style>
+</head>
+<body>
+  <div class="glow-purple"></div>
+  <div class="container">
+    <div class="upload-area">
+      <h1 class="title">OOTD</h1>
+      <p class="subtitle">智能穿搭背景处理</p>
+
+      <div class="upload-box" id="uploadBox">
+        <span class="upload-icon">+</span>
+        <span class="upload-text">点击上传照片</span>
+        <span class="upload-hint">支持 JPG、PNG 格式</span>
+      </div>
+
+      <input type="file" id="fileInput" accept="image/*">
+
+      <div class="features">
+        <div class="feature-item">✨ AI 智能抠图</div>
+        <div class="feature-item">🎨 自动提取配色</div>
+        <div class="feature-item">🌈 多种背景效果</div>
+      </div>
+    </div>
+  </div>
+
+  <script src="utils.js"></script>
+  <script>
+    const uploadBox = document.getElementById('uploadBox');
+    const fileInput = document.getElementById('fileInput');
+
+    uploadBox.addEventListener('click', () => fileInput.click());
+
+    fileInput.addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      if (!file.type.startsWith('image/')) {
+        showToast('请选择图片文件');
+        return;
+      }
+
+      // 显示加载
+      uploadBox.innerHTML = `
+        <div class="loading">
+          <div class="spinner"></div>
+          <span class="loading-text">AI 分析中...</span>
+        </div>
+      `;
+
+      try {
+        // 上传图片
+        const result = await uploadImage(file);
+        const originalPath = await fileToBase64(file);
+
+        // 保存数据
+        AppData.imageData = {
+          originalPath,
+          session_id: result.session_id,
+          colors: result.colors,
+          mask_base64: result.mask_base64,
+          result: ''
+        };
+
+        // 跳转到抠图页面
+        navigateTo('mask.html');
+
+      } catch (error) {
+        showToast(error.message || '上传失败，请重试');
+        uploadBox.innerHTML = `
+          <span class="upload-icon">+</span>
+          <span class="upload-text">点击上传照片</span>
+          <span class="upload-hint">支持 JPG、PNG 格式</span>
+        `;
+      }
+    });
+
+    // 拖拽上传
+    uploadBox.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      uploadBox.style.borderColor = 'rgba(180,100,255,0.8)';
+    });
+
+    uploadBox.addEventListener('dragleave', () => {
+      uploadBox.style.borderColor = 'rgba(180,100,255,0.4)';
+    });
+
+    uploadBox.addEventListener('drop', (e) => {
+      e.preventDefault();
+      uploadBox.style.borderColor = 'rgba(180,100,255,0.4)';
+      const file = e.dataTransfer.files[0];
+      if (file && file.type.startsWith('image/')) {
+        fileInput.files = e.dataTransfer.files;
+        fileInput.dispatchEvent(new Event('change'));
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>修整抠图 - OOTD</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .canvas-wrap {
+      position: relative;
+      width: 100%;
+      background: #000;
+      flex-shrink: 0;
+      margin-bottom: 12px;
+    }
+
+    .base-img {
+      width: 100%;
+      display: block;
+    }
+
+    .overlay-canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+
+    .canvas-hint {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(8,1,15,0.6);
+      pointer-events: none;
+    }
+
+    .hint-text {
+      font-size: 14px;
+      color: rgba(180,100,255,0.8);
+      letter-spacing: 2px;
+    }
+
+    .toolbar {
+      padding: 16px 20px 0;
+      flex-shrink: 0;
+    }
+
+    .action-row {
+      padding: 16px 20px 24px;
+    }
+  </style>
+</head>
+<body>
+  <div class="glow-purple"></div>
+  <div class="container">
+    <!-- 返回按钮 -->
+    <div class="back-btn" id="backBtn"></div>
+    
+    <!-- 画布区 -->
+    <div class="canvas-wrap" id="canvasWrap">
+      <img id="baseImg" class="base-img" alt="原图">
+      <canvas id="maskCanvas" class="overlay-canvas"></canvas>
+      <div class="canvas-hint" id="canvasHint">
+        <span class="hint-text">加载抠图中...</span>
+      </div>
+    </div>
+
+    <!-- 颜色说明 -->
+    <div class="legend">
+      <div class="legend-item">
+        <div class="legend-dot purple"></div>
+        <span class="legend-text">紫色 = 保留</span>
+      </div>
+      <div class="legend-item">
+        <div class="legend-dot empty"></div>
+        <span class="legend-text">透明 = 删除</span>
+      </div>
+    </div>
+
+    <!-- 工具栏 -->
+    <div class="toolbar">
+      <!-- 撤销/重做 -->
+      <div class="history-btns">
+        <button class="history-btn" id="undoBtn" disabled>↩</button>
+        <button class="history-btn" id="redoBtn" disabled>↪</button>
+      </div>
+
+      <div class="tools">
+        <div class="tool-btn active" data-tool="brush" id="brushBtn">
+          <span class="tool-icon">✏</span>
+          <span class="tool-name">画笔</span>
+        </div>
+        <div class="tool-btn" data-tool="eraser" id="eraserBtn">
+          <span class="tool-icon">◻</span>
+          <span class="tool-name">橡皮</span>
+        </div>
+        <div class="tool-btn" data-tool="smart" id="smartBtn">
+          <span class="tool-icon">◉</span>
+          <span class="tool-name">智选</span>
+        </div>
+        <div class="tool-btn" id="featherBtn">
+          <span class="tool-icon">◎</span>
+          <span class="tool-name">羽化</span>
+        </div>
+      </div>
+
+      <div class="slider-row" id="sizeSliderRow">
+        <span class="slider-label">大小 <span id="sizeValue">20</span></span>
+        <input type="range" min="5" max="60" value="20" id="sizeSlider">
+      </div>
+
+      <div class="slider-row" id="opacitySliderRow">
+        <span class="slider-label">透明 <span id="opacityValue">70</span>%</span>
+        <input type="range" min="20" max="100" value="70" id="opacitySlider">
+      </div>
+
+      <div class="slider-row" id="toleranceSliderRow" style="display:none">
+        <span class="slider-label">容差 <span id="toleranceValue">35</span></span>
+        <input type="range" min="5" max="80" value="35" id="toleranceSlider">
+      </div>
+    </div>
+
+    <!-- 操作按钮 -->
+    <div class="action-row">
+      <button class="btn btn-outline" id="skipBtn">跳过修整</button>
+      <button class="btn btn-secondary" id="resetBtn">重置</button>
+      <button class="btn btn-primary" id="confirmBtn">确认抠图</button>
+    </div>
+  </div>
+
+  <script src="utils.js"></script>
+  <script>
+    // 检查数据
+    if (!AppData.imageData.session_id) {
+      navigateTo('index.html');
+    }
+
+    // 返回按钮
+    document.getElementById('backBtn').addEventListener('click', () => {
+      navigateTo('index.html');
+    });
+
+    // DOM 元素
+    const canvas = document.getElementById('maskCanvas');
+    const ctx = canvas.getContext('2d');
+    const baseImg = document.getElementById('baseImg');
+    const canvasHint = document.getElementById('canvasHint');
+    const canvasWrap = document.getElementById('canvasWrap');
+
+    // 状态
+    let tool = 'brush';
+    let brushSize = 20;
+    let opacity = 70;
+    let smartTolerance = 35;
+    let featherEnabled = true;
+    let isDrawing = false;
+    let lastX = 0, lastY = 0;
+
+    // 数据
+    let maskData = null;
+    let canvasW = 0, canvasH = 0;
+    let origPixels = null;
+    let undoStack = [];
+    let redoStack = [];
+    const historyLimit = 20;
+
+    // 初始化
+    async function init() {
+      baseImg.src = AppData.imageData.originalPath;
+
+      baseImg.onload = () => {
+        const rect = canvasWrap.getBoundingClientRect();
+        const ratio = baseImg.naturalHeight / baseImg.naturalWidth;
+        canvasH = Math.min(Math.round(rect.width * ratio), 500);
+        canvasW = rect.width;
+
+        canvas.width = canvasW;
+        canvas.height = canvasH;
+        canvasWrap.style.height = canvasH + 'px';
+
+        maskData = new Float32Array(canvasW * canvasH);
+
+        // 加载 AI 遮罩
+        if (AppData.imageData.mask_base64) {
+          loadMaskFromBase64(AppData.imageData.mask_base64);
+        } else {
+          maskData.fill(0);
+          renderMask();
+          canvasHint.style.display = 'none';
+        }
+
+        loadOriginalPixels();
+      };
+    }
+
+    function loadMaskFromBase64(base64) {
+      const img = new Image();
+      img.onload = () => {
+        ctx.clearRect(0, 0, canvasW, canvasH);
+        ctx.drawImage(img, 0, 0, canvasW, canvasH);
+        const imgData = ctx.getImageData(0, 0, canvasW, canvasH);
+        for (let i = 0; i < maskData.length; i++) {
+          maskData[i] = imgData.data[i * 4] / 255;
+        }
+        renderMask();
+        canvasHint.style.display = 'none';
+      };
+      img.src = 'data:image/png;base64,' + base64;
+    }
+
+    function loadOriginalPixels() {
+      const offCanvas = document.createElement('canvas');
+      offCanvas.width = canvasW;
+      offCanvas.height = canvasH;
+      const offCtx = offCanvas.getContext('2d');
+      const img = new Image();
+      img.onload = () => {
+        offCtx.drawImage(img, 0, 0, canvasW, canvasH);
+        origPixels = offCtx.getImageData(0, 0, canvasW, canvasH).data;
+      };
+      img.src = AppData.imageData.originalPath;
+    }
+
+    function renderMask() {
+      const baseAlpha = Math.round(opacity * 2.55);
+      const imgData = ctx.createImageData(canvasW, canvasH);
+      for (let i = 0; i < maskData.length; i++) {
+        const v = maskData[i];
+        if (v > 0) {
+          imgData.data[i * 4] = 123;
+          imgData.data[i * 4 + 1] = 47;
+          imgData.data[i * 4 + 2] = 255;
+          imgData.data[i * 4 + 3] = Math.round(baseAlpha * v);
+        }
+      }
+      ctx.putImageData(imgData, 0, 0);
+    }
+
+    function renderUploadMask() {
+      const imgData = ctx.createImageData(canvasW, canvasH);
+      for (let i = 0; i < maskData.length; i++) {
+        const alpha = Math.round(Math.max(0, Math.min(1, maskData[i])) * 255);
+        imgData.data[i * 4] = 255;
+        imgData.data[i * 4 + 1] = 255;
+        imgData.data[i * 4 + 2] = 255;
+        imgData.data[i * 4 + 3] = alpha;
+      }
+      ctx.putImageData(imgData, 0, 0);
+    }
+
+    // 历史记录
+    function saveToHistory() {
+      undoStack.push(new Float32Array(maskData));
+      if (undoStack.length > historyLimit) undoStack.shift();
+      redoStack = [];
+      updateHistoryButtons();
+    }
+
+    function updateHistoryButtons() {
+      document.getElementById('undoBtn').disabled = undoStack.length === 0;
+      document.getElementById('redoBtn').disabled = redoStack.length === 0;
+    }
+
+    document.getElementById('undoBtn').addEventListener('click', () => {
+      if (undoStack.length === 0) return;
+      redoStack.push(new Float32Array(maskData));
+      maskData.set(undoStack.pop());
+      renderMask();
+      updateHistoryButtons();
+    });
+
+    document.getElementById('redoBtn').addEventListener('click', () => {
+      if (redoStack.length === 0) return;
+      undoStack.push(new Float32Array(maskData));
+      maskData.set(redoStack.pop());
+      renderMask();
+      updateHistoryButtons();
+    });
+
+    // 工具切换
+    function setTool(newTool) {
+      tool = newTool;
+      document.querySelectorAll('.tool-btn').forEach(btn => btn.classList.remove('active'));
+      if (newTool === 'brush') document.getElementById('brushBtn').classList.add('active');
+      if (newTool === 'eraser') document.getElementById('eraserBtn').classList.add('active');
+      if (newTool === 'smart') document.getElementById('smartBtn').classList.add('active');
+
+      document.getElementById('sizeSliderRow').style.display = newTool === 'smart' ? 'none' : 'flex';
+      document.getElementById('opacitySliderRow').style.display = newTool === 'smart' ? 'none' : 'flex';
+      document.getElementById('toleranceSliderRow').style.display = newTool === 'smart' ? 'flex' : 'none';
+    }
+
+    document.getElementById('brushBtn').addEventListener('click', () => setTool('brush'));
+    document.getElementById('eraserBtn').addEventListener('click', () => setTool('eraser'));
+    document.getElementById('smartBtn').addEventListener('click', () => setTool('smart'));
+
+    document.getElementById('featherBtn').addEventListener('click', () => {
+      featherEnabled = !featherEnabled;
+      document.getElementById('featherBtn').classList.toggle('active', featherEnabled);
+    });
+
+    // 滑块
+    document.getElementById('sizeSlider').addEventListener('input', (e) => {
+      brushSize = parseInt(e.target.value);
+      document.getElementById('sizeValue').textContent = brushSize;
+    });
+
+    document.getElementById('opacitySlider').addEventListener('input', (e) => {
+      opacity = parseInt(e.target.value);
+      document.getElementById('opacityValue').textContent = opacity;
+      renderMask();
+    });
+
+    document.getElementById('toleranceSlider').addEventListener('input', (e) => {
+      smartTolerance = parseInt(e.target.value);
+      document.getElementById('toleranceValue').textContent = smartTolerance;
+    });
+
+    // 触摸/鼠标事件
+    function getPos(e) {
+      const rect = canvas.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return {
+        x: clientX - rect.left,
+        y: clientY - rect.top
+      };
+    }
+
+    function onStart(e) {
+      e.preventDefault();
+      isDrawing = true;
+      const pos = getPos(e);
+      lastX = pos.x;
+      lastY = pos.y;
+
+      saveToHistory();
+
+      if (tool === 'smart') {
+        smartSelect(pos.x, pos.y);
+      } else {
+        applyBrush(pos.x, pos.y);
+      }
+    }
+
+    function onMove(e) {
+      e.preventDefault();
+      if (!isDrawing) return;
+      // 智能选择模式不支持拖动绘制
+      if (tool === 'smart') return;
+      const pos = getPos(e);
+      drawLine(lastX, lastY, pos.x, pos.y);
+      lastX = pos.x;
+      lastY = pos.y;
+    }
+
+    function onEnd() {
+      isDrawing = false;
+    }
+
+    canvas.addEventListener('mousedown', onStart);
+    canvas.addEventListener('mousemove', onMove);
+    canvas.addEventListener('mouseup', onEnd);
+    canvas.addEventListener('mouseleave', onEnd);
+    
+    // 触摸事件处理 - 使用更可靠的触摸处理
+    canvas.addEventListener('touchstart', onTouchStart, { passive: false });
+    canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+    canvas.addEventListener('touchend', onTouchEnd);
+
+    function onTouchStart(e) {
+      e.preventDefault();
+      if (e.touches.length === 1) {
+        onStart(e);
+      }
+    }
+
+    function onTouchMove(e) {
+      e.preventDefault();
+      if (e.touches.length === 1) {
+        onMove(e);
+      }
+    }
+
+    function onTouchEnd(e) {
+      e.preventDefault();
+      onEnd();
+    }
+
+    function drawLine(x0, y0, x1, y1) {
+      const dx = x1 - x0, dy = y1 - y0;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      // 增加步数以确保流畅绘制
+      const steps = Math.max(Math.ceil(dist / (brushSize * 0.3)), 10);
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        applyBrush(x0 + dx * t, y0 + dy * t);
+      }
+    }
+
+    function applyBrush(cx, cy) {
+      const r = brushSize;
+      const isEraser = tool === 'eraser';
+      const W = canvasW, H = canvasH;
+      cx = Math.round(cx); cy = Math.round(cy);
+
+      // 更新内部 maskData
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          if (dist <= r) {
+            const px = cx + dx, py = cy + dy;
+            if (px >= 0 && px < W && py >= 0 && py < H) {
+              let weight = 1.0;
+              if (featherEnabled && r > 3) {
+                weight = (1 + Math.cos((dist / r) * Math.PI)) / 2;
+              }
+              const targetValue = isEraser ? 0.0 : 1.0;
+              const currentValue = maskData[py * W + px];
+              maskData[py * W + px] = targetValue * weight + currentValue * (1 - weight);
+            }
+          }
+        }
+      }
+
+      // 直接重新渲染整个遮罩，确保显示正确
+      renderMask();
+    }
+
+    // RGB → HSV
+    function rgbToHsv(r, g, b) {
+      r /= 255; g /= 255; b /= 255;
+      const max = Math.max(r, g, b), min = Math.min(r, g, b);
+      const d = max - min;
+      let h = 0;
+      const s = max === 0 ? 0 : d / max;
+      const v = max;
+      if (d !== 0) {
+        if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+        else if (max === g) h = ((b - r) / d + 2) / 6;
+        else h = ((r - g) / d + 4) / 6;
+      }
+      return [h * 360, s * 100, v * 100];
+    }
+
+    function hsvDist(h1, s1, v1, h2, s2, v2) {
+      const dh = Math.min(Math.abs(h1 - h2), 360 - Math.abs(h1 - h2)) / 180;
+      const ds = Math.abs(s1 - s2) / 100;
+      const dv = Math.abs(v1 - v2) / 100;
+      return dh * 0.55 + dv * 0.30 + ds * 0.15;
+    }
+
+    function smartSelect(cx, cy) {
+      if (!origPixels) {
+        showToast('原图加载中，稍候再试');
+        return;
+      }
+
+      const W = canvasW, H = canvasH;
+      let sumR = 0, sumG = 0, sumB = 0, cnt = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = Math.min(Math.max(Math.round(cx) + dx, 0), W - 1);
+          const ny = Math.min(Math.max(Math.round(cy) + dy, 0), H - 1);
+          const pi = (ny * W + nx) * 4;
+          sumR += origPixels[pi]; sumG += origPixels[pi+1]; sumB += origPixels[pi+2];
+          cnt++;
+        }
+      }
+      const [tH, tS, tV] = rgbToHsv(sumR/cnt, sumG/cnt, sumB/cnt);
+      const threshold = smartTolerance / 200;
+
+      const queue = new Int32Array(W * H * 2);
+      let head = 0, tail = 0;
+      const sx = Math.min(Math.max(Math.round(cx), 0), W - 1);
+      const sy = Math.min(Math.max(Math.round(cy), 0), H - 1);
+      const visited = new Uint8Array(W * H);
+      queue[tail++] = sx; queue[tail++] = sy;
+      visited[sy * W + sx] = 1;
+
+      const dx4 = [1, -1, 0, 0];
+      const dy4 = [0, 0, 1, -1];
+
+      while (head < tail) {
+        const x = queue[head++], y = queue[head++];
+        const i = y * W + x;
+        const pi = i * 4;
+        const [h, s, v] = rgbToHsv(origPixels[pi], origPixels[pi+1], origPixels[pi+2]);
+        if (hsvDist(h, s, v, tH, tS, tV) > threshold) continue;
+
+        maskData[i] = 1.0;
+
+        for (let d = 0; d < 4; d++) {
+          const nx = x + dx4[d], ny = y + dy4[d];
+          if (nx >= 0 && nx < W && ny >= 0 && ny < H && !visited[ny * W + nx]) {
+            visited[ny * W + nx] = 1;
+            queue[tail++] = nx; queue[tail++] = ny;
+          }
+        }
+      }
+
+      featherEdges(visited, W, H);
+      renderMask();
+    }
+
+    function featherEdges(visited, W, H) {
+      for (let y = 1; y < H - 1; y++) {
+        for (let x = 1; x < W - 1; x++) {
+          const i = y * W + x;
+          if (!visited[i] || maskData[i] !== 1.0) continue;
+          const hasUnselected = maskData[i-1] < 1 || maskData[i+1] < 1 ||
+                                maskData[i-W] < 1 || maskData[i+W] < 1;
+          if (!hasUnselected) continue;
+          let sum = 0;
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              sum += maskData[(y+dy)*W+(x+dx)];
+            }
+          }
+          maskData[i] = sum / 9;
+        }
+      }
+    }
+
+    // 按钮事件
+    document.getElementById('skipBtn').addEventListener('click', () => {
+      navigateTo('edit.html');
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', () => {
+      ctx.clearRect(0, 0, canvasW, canvasH);
+      saveToHistory();
+      maskData.fill(0);
+      if (AppData.imageData.mask_base64) {
+        loadMaskFromBase64(AppData.imageData.mask_base64);
+      } else {
+        renderMask();
+      }
+      undoStack = [];
+      redoStack = [];
+      updateHistoryButtons();
+    });
+
+    document.getElementById('confirmBtn').addEventListener('click', async () => {
+      const btn = document.getElementById('confirmBtn');
+      btn.textContent = '上传中...';
+      btn.disabled = true;
+
+      try {
+        renderUploadMask();
+        const blob = await canvasToBlob(canvas);
+        renderMask();
+        if (!blob) throw new Error('遮罩导出失败');
+        await updateMask(AppData.imageData.session_id, blob);
+        navigateTo('edit.html');
+      } catch (error) {
+        renderMask();
+        showToast(error.message || '上传失败');
+        btn.textContent = '确认抠图';
+        btn.disabled = false;
+      }
+    });
+
+    // 初始化
+    init();
+  </script>
+</body>
+</html>
